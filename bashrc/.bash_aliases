@@ -29,7 +29,7 @@ alias waybset='killall -SIGUSR2 waybar'
 alias zellij='zellij --layout "$ZELLIJ_LAYOUT_NAME"'
 
 # rsync command for moving music
-alias rmusic='rsync -rthv --remove-source-files --ignore-existing --no-perms --no-owner --no-group'
+alias rmusic='rsync -rthv --remove-source-files --ignore-existing --no-perms --no-owner --no-group --exclude="_staging/"'
 
 
 
@@ -49,7 +49,7 @@ rmusic-cleanup() {
         return 1
     fi
 
-    find "$1" -mindepth 1 -depth -type d -empty -delete
+    find "$1" -mindepth 1 -depth -type d ! -name '_staging' -empty -delete
 }
 
 # Yazi wrapper to quit to the selected directory
