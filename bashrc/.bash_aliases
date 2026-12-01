@@ -16,7 +16,7 @@ alias ss='cbonsai -l -t 0.75 -i -w 10 -L 75 -M 12'
 # Git Aliases
 alias gnew='git fetch && git pull'
 alias glog='git log --graph -n 20 --date=short --pretty=format:"%C(auto)%h%C(reset) %C(green)%ad%C(reset) %C(blue)%an%C(reset)%C(auto)%d%C(reset) %s %C(yellow)"'
-alias gdiff='git difftool'
+# alias gdiff='git difftool'
 alias gmerge='git mergetool'
 
 # VPN Aliases
@@ -118,6 +118,22 @@ gitit() {
 }
 
 # Git shortcuts for interactive Bash sessions.
+
+unalias gdiff 2>/dev/null || true
+gdiff() {
+    local arg args=''
+
+    # Build a Lua argument list so Neovim preserves shell argument boundaries.
+    for arg in "$@"; do
+        arg=${arg//\\/\\\\}
+        arg=${arg//\"/\\\"}
+        arg=${arg//$'\n'/\\n}
+        arg=${arg//$'\r'/\\r}
+        args+="\"$arg\","
+    done
+
+    nvim -c "lua vim.cmd({ cmd = 'CodeDiff', args = { $args } })"
+}
 
 __uconfig_git_rebase_main() {
     local current_branch
