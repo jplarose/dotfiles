@@ -12,14 +12,18 @@ alias cx='npm install -g @openai/codex'
 # Custom Aliases
 alias dev='cd "$DEV_DIRECTORY"'
 alias ss='cbonsai -l -t 0.75 -i -w 10 -L 75 -M 12'
+
+# Git Aliases
 alias gnew='git fetch && git pull'
 alias glog='git log --graph -n 20 --date=short --pretty=format:"%C(auto)%h%C(reset) %C(green)%ad%C(reset) %C(blue)%an%C(reset)%C(auto)%d%C(reset) %s %C(yellow)"'
+alias gdiff='git difftool'
+alias gmerge='git mergetool'
 
+# VPN Aliases
 alias vpnup='sudo wg-quick up Framework'
 alias vpndown='sudo wg-quick down Framework'
 alias vpnstatus='sudo wg show'
 
-alias media='spf "$MEDIA_DIRECTORY" --config-file ~/.config/superfile/config-media.toml'
 alias ymedia='y /mnt/nfs/media'
 
 # Reset the waybar styling to pick up changes
@@ -30,8 +34,6 @@ alias zellij='zellij --layout "$ZELLIJ_LAYOUT_NAME"'
 
 # rsync command for moving music
 alias rmusic='rsync -rthv --remove-source-files --ignore-existing --no-perms --no-owner --no-group --exclude="_staging/"'
-
-
 
 #######################################################
 # Custom Functions
