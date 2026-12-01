@@ -81,6 +81,8 @@ local wk = require 'which-key'
 
 local global_mappings = {
   { '<leader>w', '<cmd>w<CR>', desc = 'Write file' },
+  { '<leader>q', '<cmd>q<CR>', desc = 'Close current window' },
+  { '<leader>Q', '<cmd>qa<CR>', desc = 'Close all' },
   { '<Esc>', '<cmd>nohlsearch<CR>', desc = 'Clear search highlight' },
   { '<C-h>', '<C-w><C-h>', desc = 'Move focus left' },
   { '<C-l>', '<C-w><C-l>', desc = 'Move focus right' },
@@ -92,7 +94,6 @@ local global_mappings = {
   { '<C-u>', '<C-u>zz', desc = 'Half page up and center' },
   { 'n', 'nzzzv', desc = 'Next result and center' },
   { 'N', 'Nzzzv', desc = 'Previous result and center' },
-  { '<leader>q', '<cmd>q<CR>', desc = 'Close current window' },
   { '<leader>ft', float_to_tab, desc = 'Open floating buffer in new tab' },
   { 'j', 'jzz', desc = 'Jump down to line and center' },
   { 'k', 'kzz', desc = 'Jump up to line and center' },
