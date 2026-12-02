@@ -195,3 +195,47 @@ sub-check() {
         command git add bhce &&
         command git rebase --continue
 }
+
+# Keep this inventory up to date as interactive commands change.
+rx() {
+    command cat <<'EOF'
+Functions
+  beet [ARGS...]                   Run beets using BEETS_DIR when set.
+  gdiff [CODEDIFF_ARGS...]         Open CodeDiff in Neovim.
+  gitit -m "MESSAGE"               Stage changes under the current directory, commit, and push.
+  gitt <GIT_ARGS...>               Run Git with the same shortcuts as g.
+  rmusic-cleanup <DIRECTORY>       Delete empty subdirectories except those named _staging.
+  sysupdate                        Update system packages with paru, then update Flatpaks.
+  toontrack <PROGRAM> [ARGS...]    Run a program in the Toontrack Wine prefix.
+  y [PATH]                         Open Yazi and cd to the directory you quit from.
+  yta [OPTIONS] <URL> [URL...]     Download FLAC audio and import it into beets.
+  yta --releases <URL> [OPTIONS]   Download releases from a YouTube Music collection.
+  yta --help                       Show download, chapter, and import options.
+
+Aliases
+  cx                               Install or update Codex globally with npm.
+  dev                              Go to the directory set in DEV_DIRECTORY.
+  glog                             Show the last 20 Git commits as a graph.
+  gmerge                           Open Git's configured merge tool.
+  gnew                             Fetch and pull Git changes.
+  rmusic <SOURCE> <DESTINATION>    Move music with rsync, skipping existing files and _staging/.
+  ss                               Start the animated cbonsai display.
+  vpnup / vpndown / vpnstatus      Start or stop Framework VPN, or show WireGuard status.
+  waybset                          Reload Waybar.
+  ymedia                           Open the media share in Yazi.
+  yt <URL> [OPTIONS]               Download MP4 video with metadata, thumbnail, and English subtitles when available.
+  zellij [ARGS...]                 Start Zellij with the preset in ZELLIJ_LAYOUT_NAME.
+
+Scripts
+  clean-metadata-tags -f <TYPE> -d <PATH>
+      Clean audio metadata tags in a file or directory. See --help for options.
+  hypr-lid-manager status
+      Inspect the lid manager state. Run without arguments for the lid and power event actions.
+  hypr-monitor-layout [--dry-run] {left|right|toggle|apply|status}
+      Change or inspect the horizontal monitor layout.
+  hypr-workspace-manager <ACTION> [WORKSPACE|next|previous]
+      Manage Hyprland workspaces. Run without arguments for the available actions.
+  waybar-theme {default|v2.3|start}
+      Switch Waybar themes or start Waybar with the saved theme.
+EOF
+}
