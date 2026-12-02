@@ -21,4 +21,5 @@ prepend_keymap = [
 { on = "<C-t>", run = "close", desc = "Close current tab" },
 { on = "<S-e>", run = "quit", desc = "quit" },
 { on = "q", run = "quit", desc = "quit" },
+{ on = ["g", "m"], run = "cd /mnt/nfs/media", desc = "Go to the media directory" },
 ]
