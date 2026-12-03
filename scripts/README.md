@@ -7,6 +7,44 @@ in `./stow-dotfiles.sh`, or link it directly from the repository root:
 stow --no-folding -d "$PWD" -t "$HOME" scripts
 ```
 
+## Split FLAC images
+
+`split-flac` uses Python 3.10+, `flac`, and `metaflac` to split a single-image
+audio CUE sheet into lossless tracks. Pass the image or the CUE sheet, or give
+both paths explicitly. Use `-r` to scan a directory and its subdirectories.
+
+```bash
+split-flac "Album.flac"
+split-flac "Album.cue"
+split-flac "Renamed Album.flac" "Original Album.cue"
+split-flac -r ~/Music/Rips
+split-flac -r -j 4 ~/Music/Rips
+```
+
+`-j N` processes up to `N` albums at once, with up to four concurrent tracks
+per album. For example, `-j 4` allows up to 16 track jobs. Use `-j 1` to
+parallelize the tracks of a single album. Omitting `-j` processes albums and
+tracks serially.
+
+Automatic pairing looks beside the CUE sheet for a FLAC with the stem in its
+`FILE` entry, including when the entry names the original WAV. It falls back
+to the CUE sheet's own stem. Multi-file CUE sheets and non-audio tracks are
+unsupported.
+
+Tracks are written to an `<image> - tracks` folder beside the image, with names
+like `01 - Track Title.flac`. The original FLAC and CUE stay in place. An
+existing output folder is reported as an error. Recursive runs continue through
+the remaining pairs and return a nonzero status if any pair fails. Each album's
+output folder is published after all of its tracks pass encoding and tagging.
+
+Tracks inherit embedded artwork and FLAC tags. CUE fields supply album and
+track details, including performers, track numbers, ISRCs, and `REM` tags.
+Image-specific CUE data and track-level gain values are cleared from the
+inherited tags. Track boundaries use `INDEX 01`. Any recorded lead-in stays
+with track 1, and later recorded pregaps stay with the preceding track.
+
+## YouTube audio
+
 `yta` in `bashrc/.bash_aliases` loads `~/.local/lib/yta/functions.bash` when
 called. This small entry point reloads flag parsing, discovery, downloads,
 chapter processing, and library imports on every invocation.

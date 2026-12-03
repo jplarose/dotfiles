@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""Split single-image FLAC albums using their external CUE sheets."""
+
+import argparse
+from collections import defaultdict
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field
+from itertools import islice
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+TRACK_WORKERS_PER_ALBUM = 4
+FILE_LINE = re.compile(r'(?:"([^"]+)"|([^"]+?))\s+\S+')
+CUE_TAGS = {
+    "PERFORMER": "ARTIST",
+    "SONGWRITER": "LYRICIST",
+    "CATALOG": "CATALOGNUMBER",
+    "COMPOSER": "COMPOSER",
+    "TITLE": "TITLE",
+    "ISRC": "ISRC",
+    "FLAGS": "CUE_FLAGS",
+}
+REM_TAGS = {
+    "YEAR": "DATE",
+    "DISC": "DISCNUMBER",
+    "TOTALDISCS": "DISCTOTAL",
+    "ALBUM_ARTIST": "ALBUMARTIST",
+}
+IMAGE_TAGS = {
+    "CHAPTERS", "CUE_FLAGS", "CUESHEET", "ISRC", "MUSICBRAINZ_TRACKID",
+    "MUSICBRAINZ_RELEASETRACKID", "REPLAYGAIN_TRACK_GAIN",
+    "REPLAYGAIN_TRACK_PEAK", "R128_TRACK_GAIN", "TITLE", "TITLESORT",
+    "TOTALTRACKS", "TRACK", "TRACKNUMBER", "TRACKTOTAL",
+}
+
+
+@dataclass
+class Track:
+    number: int
+    frame: int | None = None
+    tags: dict[str, str] = field(default_factory=dict)
+
+
+def read_cue(path):
+    data = path.read_bytes()
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1252")
+
+
+def cue_lines(text):
+    for line_number, line in enumerate(text.splitlines(), 1):
+        parts = line.strip().split(maxsplit=1)
+        if parts:
+            yield line_number, parts[0].upper(), parts[1] if len(parts) == 2 else ""
+
+
+def unquote(value):
+    return value[1:-1] if value.startswith('"') and value.endswith('"') else value
+
+
+def parse_cue(text):
+    album = {}
+    tracks = []
+    files = 0
+    for line, command, value in cue_lines(text):
+        if command == "FILE":
+            files += 1
+            if files > 1 or not FILE_LINE.fullmatch(value):
+                raise ValueError(f"line {line}: expected one valid FILE entry")
+        elif command == "TRACK":
+            match = re.fullmatch(r"([0-9]{1,2})\s+AUDIO", value, re.IGNORECASE)
+            if not files or not match:
+                raise ValueError(f"line {line}: expected an AUDIO track after FILE")
+            number = int(match[1])
+            if number <= (tracks[-1].number if tracks else 0):
+                raise ValueError(f"line {line}: track numbers must increase from 01 or higher")
+            tracks.append(Track(number))
+        elif command == "INDEX":
+            match = re.fullmatch(r"([0-9]{2})\s+([0-9]+):([0-9]{2}):([0-9]{2})", value)
+            if not tracks or not match:
+                raise ValueError(f"line {line}: invalid INDEX")
+            index, minutes, seconds, frames = map(int, match.groups())
+            if seconds >= 60 or frames >= 75:
+                raise ValueError(f"line {line}: invalid CUE timestamp")
+            if index == 1:
+                if tracks[-1].frame is not None:
+                    raise ValueError(f"line {line}: duplicate INDEX 01")
+                tracks[-1].frame = (minutes * 60 + seconds) * 75 + frames
+        elif command in CUE_TAGS or command == "REM":
+            tags = tracks[-1].tags if tracks else album
+            if command == "REM":
+                parts = value.split(maxsplit=1)
+                if len(parts) != 2 or not re.fullmatch(r"[A-Za-z0-9_-]+", parts[0]):
+                    continue
+                key, value = parts[0].upper(), parts[1]
+                key = REM_TAGS.get(key, key)
+            else:
+                key = CUE_TAGS[command]
+            if value := unquote(value):
+                tags[key] = value
+
+    if not tracks or any(track.frame is None for track in tracks):
+        raise ValueError("each audio track needs an INDEX 01")
+    if any(second.frame <= first.frame for first, second in zip(tracks, tracks[1:])):
+        raise ValueError("INDEX 01 times must increase")
+    return album, tracks
+
+
+def find_image(cue, cue_text, images):
+    # Many ripping tools write the original WAV name in a FLAC image's CUE.
+    for _, command, value in cue_lines(cue_text):
+        if command == "FILE" and (match := FILE_LINE.fullmatch(value)):
+            name = (match[1] or match[2]).replace("\\", "/").rsplit("/", 1)[-1]
+            stem = Path(name).stem
+            if choices := images.get(stem.casefold()):
+                break
+    else:
+        choices = images.get(cue.stem.casefold(), [])
+        stem = cue.stem
+
+    if len(choices) > 1:
+        exact = [path for path in choices if path.stem == stem]
+        if len(exact) == 1:
+            return exact[0]
+        raise ValueError("ambiguous FLAC images: " + ", ".join(path.name for path in choices))
+    return choices[0] if choices else None
+
+
+def directory_pairs(files, on_error):
+    images = defaultdict(list)
+    for path in files:
+        if path.suffix.lower() == ".flac":
+            images[path.stem.casefold()].append(path)
+    if not images:
+        return
+
+    pairs = defaultdict(list)
+    for cue in sorted(path for path in files if path.suffix.lower() == ".cue"):
+        try:
+            cue_text = read_cue(cue)
+            if image := find_image(cue, cue_text, images):
+                pairs[image].append((cue, cue_text))
+        except (OSError, ValueError) as error:
+            on_error(f"{cue}: {error}")
+
+    for image, candidates in pairs.items():
+        if len(candidates) > 1:
+            names = ", ".join(cue.name for cue, _ in candidates)
+            on_error(f"{image}: multiple CUE sheets match ({names})")
+            continue
+        cue, cue_text = candidates[0]
+        yield image, cue, cue_text
+
+
+def run(*command, capture=False):
+    result = subprocess.run(command, stdout=subprocess.PIPE if capture else None, check=True)
+    return result.stdout
+
+
+def run_jobs(worker, jobs, workers, on_result=None):
+    if workers == 1:
+        for job in jobs:
+            result = worker(job)
+            if on_result is not None:
+                on_result(result)
+        return
+
+    jobs = iter(jobs)
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        pending = {executor.submit(worker, job) for job in islice(jobs, workers)}
+        try:
+            while pending:
+                finished, pending = wait(pending, return_when=FIRST_COMPLETED)
+                for future in finished:
+                    result = future.result()
+                    if on_result is not None:
+                        on_result(result)
+                pending.update(executor.submit(worker, job)
+                               for job in islice(jobs, len(finished)))
+        finally:
+            for future in pending:
+                future.cancel()
+
+
+def track_tags(album, track, total, fallback_album):
+    tags = {key: value for key, value in album.items() if key not in IMAGE_TAGS}
+    if title := album.get("TITLE", fallback_album):
+        tags["ALBUM"] = album.get("ALBUM", title)
+    if performer := album.get("ARTIST"):
+        tags.setdefault("ALBUMARTIST", performer)
+    tags.update(track.tags)
+    tags.update(TRACKNUMBER=str(track.number), TRACKTOTAL=str(total), TOTALTRACKS=str(total))
+    return tags
+
+
+def track_filename(track):
+    title = track.tags.get("TITLE", f"Track {track.number:02d}")
+    title = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', "_", title).strip(" .")
+    title = (title or f"Track {track.number:02d}").encode("utf-8")[:230].decode("utf-8", "ignore")
+    return f"{track.number:02d} - {title}.flac"
+
+
+def split_image(image, cue_text, track_workers):
+    album, tracks = parse_cue(cue_text)
+    rate, total_samples = map(
+        int, run("metaflac", "--show-sample-rate", "--show-total-samples", image, capture=True).split()
+    )
+    starts = [track.frame * rate // 75 for track in tracks]
+    if starts[-1] >= total_samples or any(a >= b for a, b in zip(starts, starts[1:])):
+        raise ValueError("track boundaries are outside the image or overlap")
+    # Assign all recorded samples, including audio before the first INDEX 01.
+    starts[0] = 0
+    ends = starts[1:] + [total_samples]
+
+    destination = image.with_name(f"{image.stem} - tracks")
+    if os.path.lexists(destination):
+        raise FileExistsError(f"output already exists: {destination}")
+
+    fallback_album = ""
+    if "TITLE" not in album and "ALBUM" not in album:
+        if not run("metaflac", "--show-tag=ALBUM", image, capture=True):
+            title = run("metaflac", "--no-utf8-convert", "--show-tag=TITLE", image, capture=True)
+            fallback_album = title.partition(b"=")[2].removesuffix(b"\n").decode("utf-8")
+
+    with TemporaryDirectory(prefix=".split-flac-", dir=image.parent) as temporary:
+        staged = Path(temporary) / "tracks"
+        staged.mkdir()
+
+        def write_track(job):
+            track, start, end = job
+            output = staged / track_filename(track)
+            tags = track_tags(album, track, len(tracks), fallback_album)
+            remove = sorted(IMAGE_TAGS | tags.keys())
+            try:
+                run("flac", "--silent", "--verify", "--no-seektable", f"--skip={start}",
+                    f"--until={end}", "-o", output, image)
+                run("metaflac", "--remove", "--block-type=CUESHEET", output)
+                run("metaflac", "--no-utf8-convert",
+                    *(f"--remove-tag={key}" for key in remove),
+                    *(f"--set-tag={key}={value}" for key, value in tags.items()), output)
+            except subprocess.CalledProcessError as error:
+                raise ValueError(
+                    f"track {track.number:02d}: {error.cmd[0]} exited with status {error.returncode}"
+                ) from error
+
+        # The executor waits for active tracks before staging can be cleaned up.
+        run_jobs(write_track, zip(tracks, starts, ends), track_workers)
+
+        # Reserve the name exclusively before replacing the empty directory.
+        destination.mkdir()
+        try:
+            staged.rename(destination)
+        except OSError:
+            destination.rmdir()
+            raise
+    return f"{image.name}: wrote {len(tracks)} tracks to {destination}"
+
+
+def recursive_pairs(root, on_error):
+    for directory, dirs, files in os.walk(root, onerror=lambda error: on_error(str(error))):
+        dirs.sort()
+        yield from directory_pairs([Path(directory) / name for name in files], on_error)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Outputs go in an '<image> - tracks' folder beside each image.",
+    )
+    parser.add_argument("-r", "--recursive", action="store_true", help="scan a directory tree")
+    parser.add_argument(
+        "-j", "--jobs", type=int, metavar="N",
+        help=f"process up to N albums concurrently with {TRACK_WORKERS_PER_ALBUM} track workers "
+             "per album (default: serial)",
+    )
+    parser.add_argument("path", type=Path, help="FLAC image, CUE sheet, or directory with -r")
+    parser.add_argument("cue", type=Path, nargs="?", help="explicit CUE sheet for a FLAC image")
+    args = parser.parse_args()
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("-j requires a positive number of albums")
+    path = args.path.absolute()
+    if args.recursive:
+        if args.cue or not path.is_dir():
+            parser.error("-r requires a directory")
+    elif not path.is_file() or path.suffix.lower() not in {".cue", ".flac"}:
+        parser.error("provide a FLAC image or CUE sheet, or use -r with a directory")
+    elif args.cue and (path.suffix.lower() != ".flac" or not args.cue.is_file()):
+        parser.error("an explicit CUE sheet must follow a FLAC image")
+
+    for tool in ("flac", "metaflac"):
+        if not shutil.which(tool):
+            parser.error(f"required command not found: {tool}")
+
+    failed = False
+
+    def on_error(message):
+        nonlocal failed
+        failed = True
+        print(f"split-flac: {message}", file=sys.stderr)
+
+    track_workers = 1 if args.jobs is None else TRACK_WORKERS_PER_ALBUM
+
+    def split_pair(pair):
+        image, cue, cue_text = pair
+        try:
+            return True, split_image(image, cue_text, track_workers)
+        except (OSError, ValueError) as error:
+            return False, f"{cue}: {error}"
+        except subprocess.CalledProcessError as error:
+            return False, f"{cue}: {error.cmd[0]} exited with status {error.returncode}"
+
+    found = False
+
+    def report_pair(result):
+        nonlocal found
+        found = True
+        success, message = result
+        if success:
+            print(message)
+        else:
+            on_error(message)
+
+    try:
+        if args.recursive:
+            pairs = recursive_pairs(path, on_error)
+        elif args.cue:
+            pairs = [(path, args.cue.absolute(), read_cue(args.cue))]
+        else:
+            siblings = [file for file in path.parent.iterdir() if file.is_file()]
+            if path.suffix.lower() == ".cue":
+                siblings = [file for file in siblings if file.suffix.lower() == ".flac"]
+                pairs = directory_pairs([path, *siblings], on_error)
+            else:
+                pairs = (pair for pair in directory_pairs(siblings, on_error) if pair[0] == path)
+
+        run_jobs(split_pair, pairs, args.jobs or 1, report_pair)
+    except (OSError, ValueError) as error:
+        on_error(str(error))
+
+    if not found and not failed:
+        on_error(f"no FLAC image and CUE pair found for {path}")
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
