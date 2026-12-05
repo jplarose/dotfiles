@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+
+host=""
+user=""
+message=""
+title=""
+priority="critical"
+
+# For the future, would like to configure a specific user that has a scoped role for this
+# so that I don't need to use my personal account to send the message.
+
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") [options]
+
+Required:
+  -H, --host       SSH Hostname or alias
+  -u, --user       Target desktop user
+  -m, --message    Notification message
+
+Optional:
+  -t, --title      Notification title
+  -p, --priority   low, normal, critical
+                   Default: critical
+  -h, --help       Show this message
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -H|--host)
+	    host="${2:?Missing host}";
+	    shift 2 ;;
+	-u|--user)
+	    user="${2:?Missing user}";
+	    shift 2 ;;
+	-m|--message)
+	    message="${2:?Missing message}";
+	    shift 2 ;;
+	-t|--title)
+	    title="${2:?Missing title}";
+	    shift 2 ;;
+	-p|--priority)
+	    priority="${2:?Missing priority}";
+	    shift 2 ;;
+	-h|--help)
+	    usage;
+	    exit 0 ;;
+	*)
+	    echo "Unknown option: $1" >&2
+	    usage
+	    exit 1
+	    ;;
+    esac
+done
+
+if [[ -z "$host" || -z "$user" || -z "$message" ]]; then
+    usage
+    exit 1
+fi
+
+case "$priority" in
+    low|normal|critical) ;;
+    *)
+        echo "Invalid priority: $priority" >&2
+	exit 1
+	;;
+esac
+
+printf -v args '%q ' "$user" "$title" "$message" "$priority"
+
+ssh -t -- "$host" "bash -c '
+    set -e
+    uid=\$(id -u \"\$1\")
+
+    sudo -u \"\$1\" env \
+        XDG_RUNTIME_DIR=\"/run/user/\$uid\" \
+	DBUS_SESSION_BUS_ADDRESS=\"unix:path=/run/user/\$uid/bus\" \
+	notify-send -u \"\$4\" -- \"\$2\" \"\$3\"
+' bash $args"

@@ -7,6 +7,22 @@ in `./stow-dotfiles.sh`, or link it directly from the repository root:
 stow --no-folding -d "$PWD" -t "$HOME" scripts
 ```
 
+## Move music
+
+```bash
+rmusic "Album" ~/Music/Library/   # Move files under Library/Album
+rmusic "Album/" ~/Music/Library/  # Move files directly into Library
+rmusic --cleanup "Album/" ~/Music/Library/
+```
+
+`rmusic` uses GNU `mv` to move files. Existing directories are merged and
+existing destination files are skipped. It skips `_staging` subdirectories
+and source symlinks. Use `--cleanup` to remove empty source subdirectories
+after a successful move. Cleanup keeps the source directory itself and
+all `_staging` trees. You can also run `rmusic-cleanup` separately.
+Moves within a filesystem preserve file metadata through renames. Moves
+across filesystems copy each file before removing it from the source.
+
 ## Split FLAC images
 
 `split-flac` uses Python 3.10+, `flac`, and `metaflac` to split a single-image

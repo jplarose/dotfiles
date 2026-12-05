@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+
+shopt -s dotglob nullglob
+
+usage() {
+    cat <<'EOF'
+Usage: rmusic [--cleanup] [--] SOURCE DESTINATION
+
+Move files without replacing existing destination entries.
+Pass a directory as SOURCE/ to move its contents, or as SOURCE to keep
+its name under DESTINATION. Skips _staging subdirectories and symlinks
+in the source tree.
+
+  --cleanup   Remove empty source subdirectories after a successful move.
+EOF
+}
+
+move_file() {
+    local source_file=$1 target_file=$2
+
+    if [[ -e "$target_file" || -L "$target_file" ]]; then
+        return 0
+    fi
+    mv --update=none --no-target-directory --verbose -- "$source_file" "$target_file"
+}
+
+move_directory() {
+    local source_dir=$1 target_dir=$2
+    local entry name status=0
+
+    if [[ "$target_dir" == "$source_root" ]]; then
+        printf 'rmusic: destination overlaps the source: %q\n' "$target_dir" >&2
+        return 1
+    fi
+    if [[ ! -r "$source_dir" || ! -x "$source_dir" ]]; then
+        printf 'rmusic: cannot read directory: %q\n' "$source_dir" >&2
+        return 1
+    fi
+    if [[ -L "$target_dir" || ( -e "$target_dir" && ! -d "$target_dir" ) ]]; then
+        printf 'rmusic: destination is not a real directory: %q\n' "$target_dir" >&2
+        return 1
+    fi
+    if [[ ! -d "$target_dir" ]]; then
+        mkdir -- "$target_dir" || return 1
+    fi
+
+    for entry in "${source_dir%/}"/*; do
+        name=${entry##*/}
+        if [[ -L "$entry" ]]; then
+            continue
+        fi
+        if [[ -d "$entry" ]]; then
+            [[ "$name" == _staging ]] && continue
+            move_directory "$entry" "${target_dir%/}/$name" || status=1
+        elif [[ -f "$entry" ]]; then
+            move_file "$entry" "${target_dir%/}/$name" || status=1
+        fi
+    done
+    return "$status"
+}
+
+if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
+    usage
+    exit 0
+fi
+cleanup=false
+if [[ ${1:-} == --cleanup ]]; then
+    cleanup=true
+    shift
+fi
+if [[ ${1:-} == -- ]]; then
+    shift
+fi
+if [[ $# != 2 || -z $1 || -z $2 ]]; then
+    usage >&2
+    exit 2
+fi
+
+source_arg=$1
+destination=$2
+if [[ -L "$source_arg" ]]; then
+    printf 'rmusic: skipping symbolic link: %q\n' "$source_arg" >&2
+    exit 0
+fi
+if ! IFS= read -r -d '' source_root < <(realpath -ez -- "$source_arg"); then
+    exit 1
+fi
+
+if [[ -f "$source_root" ]]; then
+    if [[ -d "$destination" || "$destination" == */ ]]; then
+        mkdir -p -- "$destination" || exit 1
+        destination="${destination%/}/${source_arg##*/}"
+    fi
+    move_file "$source_root" "$destination"
+    exit "$?"
+fi
+if [[ ! -d "$source_root" ]]; then
+    printf 'rmusic: source must be a file or directory: %q\n' "$source_arg" >&2
+    exit 1
+fi
+
+if ! IFS= read -r -d '' destination_root < <(realpath -mz -- "$destination"); then
+    exit 1
+fi
+name=${source_arg##*/}
+target_dir=$destination_root
+case "$name" in
+    ''|.|..) ;;
+    _staging) exit 0 ;;
+    *) target_dir="${destination_root%/}/$name" ;;
+esac
+
+if [[ "$target_dir" == "$source_root" || "$target_dir" == "${source_root%/}/"* ]]; then
+    printf 'rmusic: destination is inside the source: %q\n' "$target_dir" >&2
+    exit 1
+fi
+mkdir -p -- "$destination" || exit 1
+move_directory "$source_root" "$target_dir" || exit "$?"
+
+if "$cleanup"; then
+    (
+        set -o pipefail
+        cd -- "$source_root" || exit 1
+        # Remove children before their parents while pruning _staging trees.
+        find . -mindepth 1 -type d \( -name _staging -prune -o -print0 \) |
+            tac --separator='' |
+            xargs -0 -r rmdir --ignore-fail-on-non-empty --
+    )
+fi

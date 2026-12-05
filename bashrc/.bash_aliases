@@ -12,6 +12,7 @@ alias cx='npm install -g @openai/codex'
 # Custom Aliases
 alias dev='cd "$DEV_DIRECTORY"'
 alias ss='cbonsai -l -t 0.75 -i -w 10 -L 75 -M 12'
+alias sshmsg='send-ssh-msg'
 
 # Git Aliases
 alias gnew='git fetch && git pull'
@@ -31,9 +32,6 @@ alias waybset='killall -SIGUSR2 waybar'
 
 # Zellij template chooser
 alias zellij='zellij --layout "$ZELLIJ_LAYOUT_NAME"'
-
-# rsync command for moving music
-alias rmusic='rsync -rthv --remove-source-files --ignore-existing --no-perms --no-owner --no-group --exclude="_staging/"'
 
 #######################################################
 # Custom Functions
@@ -218,8 +216,9 @@ Aliases
   glog                             Show the last 20 Git commits as a graph.
   gmerge                           Open Git's configured merge tool.
   gnew                             Fetch and pull Git changes.
-  rmusic <SOURCE> <DESTINATION>    Move music with rsync, skipping existing files and _staging/.
   ss                               Start the animated cbonsai display.
+  sshmsg -H <HOST> -u <USER> -m <MESSAGE> [-t <TITLE>] [-p <PRIORITY>]
+      Send a desktop notification over SSH with send-ssh-msg.
   vpnup / vpndown / vpnstatus      Start or stop Framework VPN, or show WireGuard status.
   waybset                          Reload Waybar.
   ymedia                           Open the media share in Yazi.
@@ -235,6 +234,8 @@ Scripts
       Change or inspect the horizontal monitor layout.
   hypr-workspace-manager <ACTION> [WORKSPACE|next|previous]
       Manage Hyprland workspaces. Run without arguments for the available actions.
+  rmusic [--cleanup] <SOURCE> <DESTINATION>
+      Move music with mv. Use --cleanup to remove empty source subdirectories.
   split-flac [-j N] <FLAC|CUE> [CUE] | split-flac -r [-j N] <DIRECTORY>
       Split FLAC images into tagged tracks. Use -r for recursion and -j to process N albums at once.
   waybar-theme {default|v2.3|start}
