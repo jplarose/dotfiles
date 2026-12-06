@@ -210,7 +210,7 @@ def track_filename(track):
     return f"{track.number:02d} - {title}.flac"
 
 
-def split_image(image, cue_text, track_workers):
+def split_image(image, cue_text, track_workers, delete_original):
     album, tracks = parse_cue(cue_text)
     rate, total_samples = map(
         int, run("metaflac", "--show-sample-rate", "--show-total-samples", image, capture=True).split()
@@ -222,9 +222,10 @@ def split_image(image, cue_text, track_workers):
     starts[0] = 0
     ends = starts[1:] + [total_samples]
 
-    destination = image.with_name(f"{image.stem} - tracks")
-    if os.path.lexists(destination):
-        raise FileExistsError(f"output already exists: {destination}")
+    destinations = [image.with_name(track_filename(track)) for track in tracks]
+    for destination in destinations:
+        if os.path.lexists(destination):
+            raise FileExistsError(f"output already exists: {destination}")
 
     fallback_album = ""
     if "TITLE" not in album and "ALBUM" not in album:
@@ -233,12 +234,11 @@ def split_image(image, cue_text, track_workers):
             fallback_album = title.partition(b"=")[2].removesuffix(b"\n").decode("utf-8")
 
     with TemporaryDirectory(prefix=".split-flac-", dir=image.parent) as temporary:
-        staged = Path(temporary) / "tracks"
-        staged.mkdir()
+        staged = Path(temporary)
 
         def write_track(job):
-            track, start, end = job
-            output = staged / track_filename(track)
+            track, start, end, destination = job
+            output = staged / destination.name
             tags = track_tags(album, track, len(tracks), fallback_album)
             remove = sorted(IMAGE_TAGS | tags.keys())
             try:
@@ -254,16 +254,27 @@ def split_image(image, cue_text, track_workers):
                 ) from error
 
         # The executor waits for active tracks before staging can be cleaned up.
-        run_jobs(write_track, zip(tracks, starts, ends), track_workers)
+        run_jobs(write_track, zip(tracks, starts, ends, destinations), track_workers)
 
-        # Reserve the name exclusively before replacing the empty directory.
-        destination.mkdir()
+        # Linking publishes each completed file without replacing an existing entry.
+        published = []
         try:
-            staged.rename(destination)
-        except OSError:
-            destination.rmdir()
+            for destination in destinations:
+                os.link(staged / destination.name, destination)
+                published.append(destination)
+        except (OSError, KeyboardInterrupt):
+            for destination in published:
+                destination.unlink()
             raise
-    return f"{image.name}: wrote {len(tracks)} tracks to {destination}"
+
+    message = f"{image.name}: wrote {len(tracks)} tracks to {image.parent}"
+    if delete_original:
+        try:
+            image.unlink()
+        except OSError as error:
+            raise OSError(f"{message}, but could not delete the original image: {error}") from error
+        message += "; deleted the original image"
+    return message
 
 
 def recursive_pairs(root, on_error):
@@ -275,9 +286,13 @@ def recursive_pairs(root, on_error):
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__,
-        epilog="Outputs go in an '<image> - tracks' folder beside each image.",
+        epilog="Tracks are written to the same directory as each image.",
     )
     parser.add_argument("-r", "--recursive", action="store_true", help="scan a directory tree")
+    parser.add_argument(
+        "-d", "--delete-original", action="store_true",
+        help="delete the FLAC image after all tracks are verified, tagged, and saved",
+    )
     parser.add_argument(
         "-j", "--jobs", type=int, metavar="N",
         help=f"process up to N albums concurrently with {TRACK_WORKERS_PER_ALBUM} track workers "
@@ -313,7 +328,7 @@ def main():
     def split_pair(pair):
         image, cue, cue_text = pair
         try:
-            return True, split_image(image, cue_text, track_workers)
+            return True, split_image(image, cue_text, track_workers, args.delete_original)
         except (OSError, ValueError) as error:
             return False, f"{cue}: {error}"
         except subprocess.CalledProcessError as error:

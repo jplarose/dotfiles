@@ -33,6 +33,7 @@ both paths explicitly. Use `-r` to scan a directory and its subdirectories.
 split-flac "Album.flac"
 split-flac "Album.cue"
 split-flac "Renamed Album.flac" "Original Album.cue"
+split-flac --delete-original "Album.flac"
 split-flac -r ~/Music/Rips
 split-flac -r -j 4 ~/Music/Rips
 ```
@@ -47,11 +48,14 @@ Automatic pairing looks beside the CUE sheet for a FLAC with the stem in its
 to the CUE sheet's own stem. Multi-file CUE sheets and non-audio tracks are
 unsupported.
 
-Tracks are written to an `<image> - tracks` folder beside the image, with names
-like `01 - Track Title.flac`. The original FLAC and CUE stay in place. An
-existing output folder is reported as an error. Recursive runs continue through
-the remaining pairs and return a nonzero status if any pair fails. Each album's
-output folder is published after all of its tracks pass encoding and tagging.
+Tracks are written directly beside the image, with names like
+`01 - Track Title.flac`. Each album's tracks are saved after all of them pass
+encoding with verification and tagging. If a track name already exists, the
+album fails and the existing file is preserved. Use `-d` or `--delete-original`
+to remove the original FLAC after all its tracks have been saved. The original
+FLAC is kept by default, and the CUE sheet is always kept. Recursive runs
+continue through the remaining pairs and return a nonzero status if any pair
+fails.
 
 Tracks inherit embedded artwork and FLAC tags. CUE fields supply album and
 track details, including performers, track numbers, ISRCs, and `REM` tags.

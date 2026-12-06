@@ -236,8 +236,9 @@ Scripts
       Manage Hyprland workspaces. Run without arguments for the available actions.
   rmusic [--cleanup] <SOURCE> <DESTINATION>
       Move music with mv. Use --cleanup to remove empty source subdirectories.
-  split-flac [-j N] <FLAC|CUE> [CUE] | split-flac -r [-j N] <DIRECTORY>
-      Split FLAC images into tagged tracks. Use -r for recursion and -j to process N albums at once.
+  split-flac [-d] [-j N] <FLAC|CUE> [CUE] | split-flac -r [-d] [-j N] <DIRECTORY>
+      Split FLAC images into tagged tracks beside the image. Use -d to delete the image after success.
+      Use -r for recursion and -j to process N albums at once.
   waybar-theme {default|v2.3|start}
       Switch Waybar themes or start Waybar with the saved theme.
 EOF
