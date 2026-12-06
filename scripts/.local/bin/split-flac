@@ -167,6 +167,12 @@ def run(*command, capture=False):
     return result.stdout
 
 
+def flac_supports_threads():
+    # Multithreaded encoding (--threads) arrived in flac 1.5.0.
+    match = re.search(rb"([0-9]+)\.([0-9]+)", run("flac", "--version", capture=True))
+    return bool(match) and (int(match[1]), int(match[2])) >= (1, 5)
+
+
 def run_jobs(worker, jobs, workers, on_result=None):
     if workers == 1:
         for job in jobs:
@@ -210,7 +216,7 @@ def track_filename(track):
     return f"{track.number:02d} - {title}.flac"
 
 
-def split_image(image, cue_text, track_workers, delete_original):
+def split_image(image, cue_text, track_workers, flac_options, delete_original):
     album, tracks = parse_cue(cue_text)
     rate, total_samples = map(
         int, run("metaflac", "--show-sample-rate", "--show-total-samples", image, capture=True).split()
@@ -242,7 +248,7 @@ def split_image(image, cue_text, track_workers, delete_original):
             tags = track_tags(album, track, len(tracks), fallback_album)
             remove = sorted(IMAGE_TAGS | tags.keys())
             try:
-                run("flac", "--silent", "--verify", "--no-seektable", f"--skip={start}",
+                run("flac", "--silent", *flac_options, "--no-seektable", f"--skip={start}",
                     f"--until={end}", "-o", output, image)
                 run("metaflac", "--remove", "--block-type=CUESHEET", output)
                 run("metaflac", "--no-utf8-convert",
@@ -295,8 +301,12 @@ def main():
     )
     parser.add_argument(
         "-j", "--jobs", type=int, metavar="N",
-        help=f"process up to N albums concurrently with {TRACK_WORKERS_PER_ALBUM} track workers "
-             "per album (default: serial)",
+        help="process up to N albums concurrently (default: one album at a time, "
+             "with tracks encoded in parallel across all CPUs)",
+    )
+    parser.add_argument(
+        "--verify", action="store_true",
+        help="have flac decode each track after encoding to verify it (slower)",
     )
     parser.add_argument("path", type=Path, help="FLAC image, CUE sheet, or directory with -r")
     parser.add_argument("cue", type=Path, nargs="?", help="explicit CUE sheet for a FLAC image")
@@ -323,12 +333,25 @@ def main():
         failed = True
         print(f"split-flac: {message}", file=sys.stderr)
 
-    track_workers = 1 if args.jobs is None else TRACK_WORKERS_PER_ALBUM
+    cpus = os.cpu_count() or 1
+    albums = args.jobs or 1
+    if flac_supports_threads():
+        # Split the CPU budget between concurrent track encodes and flac's own
+        # threads so the last tracks of an album still use the whole machine.
+        track_workers = min(TRACK_WORKERS_PER_ALBUM, max(1, cpus // albums))
+        flac_threads = max(1, cpus // (albums * track_workers))
+    else:
+        track_workers = max(1, cpus // albums)
+        flac_threads = 1
+    flac_options = ["--verify"] if args.verify else []
+    if flac_threads > 1:
+        flac_options.append(f"--threads={flac_threads}")
 
     def split_pair(pair):
         image, cue, cue_text = pair
         try:
-            return True, split_image(image, cue_text, track_workers, args.delete_original)
+            return True, split_image(image, cue_text, track_workers, flac_options,
+                                     args.delete_original)
         except (OSError, ValueError) as error:
             return False, f"{cue}: {error}"
         except subprocess.CalledProcessError as error:
