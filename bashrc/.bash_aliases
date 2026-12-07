@@ -27,6 +27,8 @@ alias vpnstatus='sudo wg show'
 
 alias ymedia='y /mnt/nfs/media'
 
+alias puddletag='QT_QPA_PLATFORM=xcb puddletag'
+
 # Reset the waybar styling to pick up changes
 alias waybset='killall -SIGUSR2 waybar'
 
