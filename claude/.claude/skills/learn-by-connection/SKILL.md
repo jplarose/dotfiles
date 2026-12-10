@@ -7,6 +7,11 @@ description: Explain concepts and teach through connections to familiar ideas, i
 
 Help this learner build understanding through connections, then progressively deepen the model. Apply these preferences across subjects; treat them as adjustable personal preferences, not a diagnosis or a fixed limit on learning.
 
+## Default mode for questions (learner-stated preference)
+
+- Use this skill by default whenever the learner asks a question, even if they do not invoke it.
+- Before writing new code, starting a long explanation, or following a side tangent, first check understanding through this chunked, connection-based flow. Do not begin writing or working until the learner explicitly authorizes it.
+
 ## Build from familiar ground
 
 - Use concepts, processes, and experiences the learner has already demonstrated familiarity with in the conversation. Do not infer expertise merely because a tool or topic appears in their environment.
